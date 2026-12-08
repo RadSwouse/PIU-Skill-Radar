@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-08
+
+- **Added 11 new songs (92 charts):** I DONT CARE, Storm Chaser, ELEVATE, Whitemare, Time wanderer,
+  ULTRA SYNERGY MATRIX, Passacaglia II, Eagle Strike, untitled, Bamboo and ::POINT_NEMO::. They use
+  ArcadeStat's tags and tier votes; extra tags from PIU Scores and step analysis will follow once that data
+  covers them.
+- Refreshed every chart's ArcadeStat tags and tier votes.
+
 ## 2026-11-06
 
 - **New detection formula for Side: added 233 songs** (378 charts: 213 Singles, 165 Doubles).
