@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-14
+
+- Grade labels now use the Phoenix 2 cutoffs: A 800k, A+ 900k, AA 920k, AA+ 940k. Skill levels are unchanged.
+
 ## 2026-12-08
 
 - **Added 11 new songs (92 charts):** I DONT CARE, Storm Chaser, ELEVATE, Whitemare, Time wanderer,
