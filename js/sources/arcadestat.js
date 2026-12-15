@@ -20,7 +20,9 @@ export function compactSongs(list) {
     if (!/^[SD]\d+$/.test(d)) continue;
     const idx = [], w = [];
     if (c.topTag) c.topTag.n.forEach((i, k) => { const v = c.topTag.v[k]; if (v > 0 && i < TAGS.length) { idx.push(i); w.push(v); } });
-    out.push([c.stepId, c.titleEn || c.title, d, c.voteDifficulty == null ? null : c.voteDifficulty, c.deleted ? 1 : 0, idx, w]);
+    const img = /^https:\/\/piugame\.com\/data\/(song_img2?\/[0-9a-f]{32}\.(?:png|jpe?g|gif|webp))(?:\?.*)?$/.exec(c.imageUrl || '');
+    out.push([c.stepId, c.titleEn || c.title, d, c.voteDifficulty == null ? null : c.voteDifficulty, c.deleted ? 1 : 0, idx, w,
+              img ? img[1] : null]);
   }
   return out;
 }

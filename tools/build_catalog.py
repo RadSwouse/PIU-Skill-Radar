@@ -7,7 +7,7 @@ Export a HAR from any arcadestat.app Pump It Up page while signed in (DevTools >
 reload, then "Export HAR"). The file must include the POST /pump/song/all response for Phoenix 2
 (versionId 8). Only Single and Double charts are kept.
 """
-import base64, datetime, json, os, sys
+import base64, datetime, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'data', 'catalog.json')
@@ -35,6 +35,14 @@ def find_song_list(doc):
     raise SystemExit('Not an ArcadeStat HAR or song/all JSON file.')
 
 
+JACKET = re.compile(r'^https://piugame\.com/data/(song_img2?/[0-9a-f]{32}\.(?:png|jpe?g|gif|webp))(?:\?.*)?$')
+
+
+def jacket(url):
+    m = JACKET.match(url or '')
+    return m.group(1) if m else None
+
+
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
@@ -48,9 +56,10 @@ def main():
         pairs = [(i, round(v, 6)) for i, v in zip(c['topTag']['n'], c['topTag']['v']) if v > 0 and i < 30]
         vote = c.get('voteDifficulty')
         rows.append([c['stepId'], c.get('titleEn') or c.get('title'), d, None if vote is None else round(vote, 6),
-                     1 if c.get('deleted') else 0, [a for a, _ in pairs], [b for _, b in pairs]])
+                     1 if c.get('deleted') else 0, [a for a, _ in pairs], [b for _, b in pairs], jacket(c.get('imageUrl'))])
     out = {'source': 'ArcadeStat (arcadestat.app) community tags and tier votes, Phoenix 2', 'exportedAt': date,
-           'format': '[stepId, title, chart, tierVote, deleted, tagIndexes, tagWeights]', 'charts': rows}
+           'format': '[stepId, title, chart, tierVote, deleted, tagIndexes, tagWeights, jacket]',
+           'jacketBase': 'https://piugame.com/data/', 'charts': rows}
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
     print(f'Wrote {len(rows)} charts ({sum(1 for r in rows if r[5])} tagged) to data/catalog.json')

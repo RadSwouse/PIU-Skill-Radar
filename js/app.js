@@ -1,9 +1,10 @@
 // Skill Radar UI.
-import { SPOKES, MIN_CLEARS, buildCatalog, discounts, compute, buildHistory } from './engine.js';
+import { SPOKES, MIN_CLEARS, SLOTS, TARGET_GAINS, buildCatalog, discounts, compute, buildHistory, bestClears, scoreTargets,
+         jacketUrl, grade } from './engine.js';
 import { importFromPiuScores, PiuScoresError } from './sources/piuscores.js';
 import { readArcadeStatFile } from './sources/arcadestat.js';
 
-const STORE = 'skillRadar.v2', TOKEN_KEY = 'skillRadar.piuToken', SUPP_KEY = 'skillRadar.supplement';
+const STORE = 'skillRadar.v2', TOKEN_KEY = 'skillRadar.piuToken', SUPP_KEY = 'skillRadar.supplement', GAIN_KEY = 'skillRadar.minGain';
 let baseCatalog = null;                 // data/catalog.json rows
 let data = null;                        // { catalog, plays, player, source, loadedAt, stats }
 let supp = null;                        // data/supplement.json charts, or null
@@ -164,20 +165,125 @@ function drawDetail(res) {
   if (!rows.length) {
     box.appendChild(h('p', { class: 'note', text: `No ${mode.toLowerCase()} clears tagged ${selected} yet.` }));
   } else {
-    const head = h('tr', {}, ...['Chart', 'Song', 'Score', 'Grade', 'Chart lv', 'Score adj', 'Share', 'Value']
-      .map((t, i) => h('th', { class: i >= 2 && i !== 3 ? 'num' : '', text: t })));
-    const tbody = h('tbody');
-    const line = (u, grey) => tbody.appendChild(h('tr', { class: grey ? 'extra' : '' },
-      h('td', { text: u.chart }), h('td', { class: 'song' }, u.title, u.added && DEV ? h('span', { class: 'added-pill',
-        title: u.added === 'ae' ? 'Tag added from Arrow Eclipse (PIU Scores) data' : 'Tag added from step-pattern analysis', text: 'added' }) : null),
-      h('td', { class: 'num', text: fmtScore(u.score) }), h('td', { text: u.grade }),
-      h('td', { class: 'num', text: fmt(u.clevel, 2) }), h('td', { class: 'num', text: (u.adj >= 0 ? '+' : '') + fmt(u.adj, 2) }),
-      h('td', { class: 'num', text: Math.round(u.share * 100) + '%' }), h('td', { class: 'num', text: fmt(u.value, 2) })));
-    rows.forEach(u => line(u, false));
-    extra.forEach(u => line(u, true));
-    box.appendChild(h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, head), tbody)));
+    box.appendChild(drawContributing(d, rows, off));
+    if (!off) box.appendChild(drawTargets(d));
+    box.appendChild(drawMath(rows, extra));
   }
   drawHistory(box, d);
+}
+
+// ---------- detail sections ----------
+const sectOpen = { contrib: true, targets: true, math: false };
+let minGain = 0.01, targetsMore = 0, targetCache = new Map(), best = null;
+
+function section(key, label, count, body, extraHead) {
+  const det = h('details', { class: 'sect sect-' + key });
+  det.open = sectOpen[key];
+  det.addEventListener('toggle', () => { sectOpen[key] = det.open; });
+  det.appendChild(h('summary', {}, h('span', { class: 'sect-title', text: label }),
+    count != null ? h('span', { class: 'sect-count', text: count }) : null, h('span', { class: 'chev', 'aria-hidden': 'true', text: '›' })));
+  if (extraHead) det.appendChild(extraHead);
+  det.appendChild(body);
+  return det;
+}
+
+function jacket(img, title) {
+  const url = jacketUrl(img);
+  const ph = () => h('span', { class: 'jk ph', 'aria-hidden': 'true', text: (title || '?').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '?' });
+  if (!url) return ph();
+  const im = h('img', { class: 'jk', src: url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  im.addEventListener('error', () => im.replaceWith(ph()), { once: true });
+  return im;
+}
+const chartChip = chart => h('span', { class: 'chip', text: chart });
+
+function drawContributing(d, rows, off) {
+  const grid = h('div', { class: 'contrib' });
+  for (const u of rows) {
+    const slot = !off && u.slots > 1.005 ? h('span', { class: 'slots', title: `Fills ${fmt(u.slots, 2)} of the ${SLOTS} slots`, text: '×' + fmt(u.slots, 1) }) : null;
+    grid.appendChild(h('div', { class: 'cs', title: `${u.title} ${u.chart}` },
+      jacket(u.img, u.title),
+      h('div', { class: 'cs-body' },
+        h('div', { class: 'cs-title', text: u.title }),
+        h('div', { class: 'cs-meta' }, chartChip(u.chart), h('span', { class: 'gr', text: u.grade })),
+        h('div', { class: 'cs-foot' }, h('span', { class: 'sc', text: fmtScore(u.score) }),
+          h('span', { class: 'val', title: `Counts as ${fmt(u.value, 2)}` }, slot, fmt(u.value, 2))))));
+  }
+  const count = off ? `${rows.length} qualifying` : `${fmt(Math.min(SLOTS, d.filled), 0)}/${SLOTS}`;
+  return section('contrib', 'Contributing scores', count, grid);
+}
+
+function targetsFor(d) {
+  const key = `${mode}|${selected}|${minGain}`;
+  if (!targetCache.has(key)) targetCache.set(key, scoreTargets(catMap, best, mode, selected, d, minGain));
+  return targetCache.get(key);
+}
+
+function targetRow(x, nested) {
+  const gain = x.gain == null ? null : '+' + fmt(Math.floor(x.gain * 100 + 1e-6) / 100, 2);
+  const scoreLine = x.cur == null ? h('span', { class: 'tg-score' }, h('span', { class: 'from', text: 'New clear' }), ' → ', fmtScore(x.target))
+    : x.target == null ? h('span', { class: 'tg-score', text: fmtScore(x.cur) })
+    : h('span', { class: 'tg-score', title: `${x.cur == null ? '' : grade(x.cur) + ' → '}${x.grade}` }, fmtScore(x.cur), ' → ', fmtScore(x.target));
+  return h('div', { class: 'tg' + (nested ? ' nested' : '') },
+    jacket(x.img, x.title),
+    h('div', { class: 'tg-main' },
+      h('div', { class: 'tg-top' }, h('span', { class: 'tg-title', text: x.title }), gain ? h('span', { class: 'tg-gain', text: gain }) : null),
+      h('div', { class: 'tg-bot' }, h('span', { class: 'tg-chart', text: x.chart[0] + fmt(x.clevel, 2) }), scoreLine)));
+}
+
+function drawTargets(d) {
+  const T = targetsFor(d), body = h('div', { class: 'targets' });
+  const sel = h('select', { class: 'gain-sel', 'aria-label': 'Minimum gain' },
+    ...TARGET_GAINS.map(g => { const o = h('option', { value: g, text: '+' + fmt(g, 2) }); if (g === minGain) o.selected = true; return o; }));
+  sel.addEventListener('change', () => { minGain = Number(sel.value); store.set(GAIN_KEY, sel.value); targetsMore = 0; drawDetail(result[mode]); });
+  const bar = h('div', { class: 'tg-bar' }, h('label', { class: 'gain-lbl' }, 'Minimum gain ', sel),
+    h('span', { class: 'tg-hint', text: 'Lowest score that raises this level by at least that much.' }));
+  const total = T ? T.raise.length + T.replace.length : 0;
+  if (!total) {
+    body.appendChild(h('p', { class: 'note', text: `No single score raises ${selected} by +${fmt(minGain, 2)}. Try a smaller gain.` }));
+    return section('targets', 'Next score targets', 0, body, bar);
+  }
+  const PAGE = 10, TOP = targetsMore ? Infinity : 6, NEST = 3 + targetsMore * PAGE, list = h('div', { class: 'tg-list' });
+  let hidden = 0, lowShown = false;
+  const nestGroup = () => {
+    if (!T.replace.length) return;
+    const grp = h('div', { class: 'tg-nest' }, h('div', { class: 'tg-nest-head', text: 'Replace with' }));
+    T.replace.forEach((x, i) => { if (i < NEST) grp.appendChild(targetRow(x, true)); else hidden++; });
+    list.appendChild(grp);
+  };
+  T.raise.forEach((x, i) => {
+    const isLow = x.id === T.lowest;
+    if (i < TOP || isLow) list.appendChild(targetRow(x, false)); else hidden++;
+    if (isLow) { lowShown = true; nestGroup(); }
+  });
+  if (!lowShown && T.replace.length) {
+    const low = d.used[d.used.length - 1];
+    list.appendChild(targetRow({ id: low.id, title: low.title, chart: low.chart, clevel: low.clevel, img: low.img, cur: low.score, target: null, gain: null }, false));
+    nestGroup();
+  }
+  body.appendChild(list);
+  const more = h('div', { class: 'tg-more' });
+  if (hidden) more.appendChild(h('button', { type: 'button', class: 'btn more', text: `Show ${Math.min(PAGE, hidden)} more`,
+    'aria-label': `Show ${Math.min(PAGE, hidden)} more of ${hidden} remaining targets`, onclick: () => { targetsMore++; drawDetail(result[mode]); } }));
+  if (targetsMore) more.appendChild(h('button', { type: 'button', class: 'btn more less', text: 'Show fewer',
+    onclick: () => { targetsMore = 0; drawDetail(result[mode]); } }));
+  if (more.childNodes.length) body.appendChild(more);
+  return section('targets', 'Next score targets', total, body, bar);
+}
+
+function drawMath(rows, extra) {
+  const head = h('tr', {}, ...['Chart', 'Song', 'Score', 'Grade', 'Chart lv', 'Score adj', 'Share', 'Value']
+    .map((t, i) => h('th', { class: i >= 2 && i !== 3 ? 'num' : '', text: t })));
+  const tbody = h('tbody');
+  const line = (u, grey) => tbody.appendChild(h('tr', { class: grey ? 'extra' : '' },
+    h('td', { text: u.chart }), h('td', { class: 'song' }, u.title, u.added && DEV ? h('span', { class: 'added-pill',
+      title: u.added === 'ae' ? 'Tag added from Arrow Eclipse (PIU Scores) data' : 'Tag added from step-pattern analysis', text: 'added' }) : null),
+    h('td', { class: 'num', text: fmtScore(u.score) }), h('td', { text: u.grade }),
+    h('td', { class: 'num', text: fmt(u.clevel, 2) }), h('td', { class: 'num', text: (u.adj >= 0 ? '+' : '') + fmt(u.adj, 2) }),
+    h('td', { class: 'num', text: Math.round(u.share * 100) + '%' }), h('td', { class: 'num', text: fmt(u.value, 2) })));
+  rows.forEach(u => line(u, false));
+  extra.forEach(u => line(u, true));
+  return section('math', 'Show the math', null, h('div', { class: 'tbl-wrap' }, h('table', {}, h('thead', {}, head), tbody)));
 }
 
 const tOf = d => Date.parse(d + 'T00:00:00Z');
@@ -419,8 +525,8 @@ $('replay-speed').addEventListener('change', e => { replay.speed = parseFloat(e.
   });
 })();
 
-function select(s) { selected = s; render(); }
-function setMode(m) { mode = m; selected = null; try { history.replaceState(null, '', '#' + m.toLowerCase()); } catch (e) {} render(); }
+function select(s) { if (s !== selected) targetsMore = 0; selected = s; render(); }
+function setMode(m) { mode = m; selected = null; targetsMore = 0; try { history.replaceState(null, '', '#' + m.toLowerCase()); } catch (e) {} render(); }
 $('btn-single').addEventListener('click', () => setMode('Single'));
 $('btn-double').addEventListener('click', () => setMode('Double'));
 window.addEventListener('hashchange', () => { const m = location.hash === '#single' ? 'Single' : 'Double'; if (m !== mode) { mode = m; selected = null; render(); } });
@@ -437,6 +543,7 @@ function recomputeAll() {
   const base = buildCatalog(data.catalog), disc = discounts(base);   // rarity always from ArcadeStat votes
   const on = !!(supp && useSupp), cat = on ? buildCatalog(data.catalog, supp) : base;
   catMap = cat;
+  best = bestClears(data.plays); targetCache = new Map();
   result = compute(cat, data.plays, disc);
   baseResult = on && DEV ? compute(base, data.plays, disc) : null;
   histData = buildHistory(cat, data.plays, disc);
@@ -555,6 +662,7 @@ async function start() {
     } catch (e) {}
   }
   if (store.get(TOKEN_KEY)) $('remember').checked = true;
+  const g = Number(store.get(GAIN_KEY)); if (TARGET_GAINS.includes(g)) minGain = g;
   show();
   let lastNarrow = null, rt = null;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
@@ -563,5 +671,6 @@ async function start() {
     else if (data && replay.open) { drawTimeline(); drawReplayFrame(); } }, 120); });
 }
 start();
-window.__skillRadar = { get result() { return result; }, get baseResult() { return baseResult; }, get history() { return histData; }, get data() { return data; },
+window.__skillRadar = { get result() { return result; }, get catalog() { return catMap; },
+  targets: (m, sk, g) => scoreTargets(catMap, best, m, sk, result[m].skills[sk], g), get baseResult() { return baseResult; }, get history() { return histData; }, get data() { return data; },
   replayValuesAt: t => replayValues(t).skills, scale: () => radarScale(), get replay() { return { open: replay.open, playing: replay.playing, t: replay.t }; } };

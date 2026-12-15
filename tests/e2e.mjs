@@ -91,6 +91,8 @@ const browser = await chromium.launch();
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, colorScheme: 'dark' });
   await ctx.route(/piuscores\.arroweclip\.se/, apiRoute);
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await ctx.route(/piugame\.com\/data\//, r => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   const pg = await ctx.newPage();
   const errors = []; pg.on('pageerror', e => errors.push(e.message));
   await pg.goto(base);
@@ -120,6 +122,37 @@ try {
   }
   check(bad.length === 0 && maxd < 1e-6, `levels match the Python reference (max diff ${maxd.toExponential(1)}${bad.length ? ', mismatched: ' + bad : ''})`);
   if (shots) await pg.screenshot({ path: path.join(shots, 'e2e-loaded.png'), fullPage: true });
+
+  // ---- contributing scores and next score targets ----
+  const sk1 = await pg.evaluate(() => { const R = window.__skillRadar.result.Double.skills;
+    return Object.keys(R).filter(s => R[s].level != null).sort((a, b) => R[b].level - R[a].level)[0]; });
+  await pg.locator('#list .row', { hasText: sk1 }).first().click();
+  const nUsed = await pg.evaluate(s => window.__skillRadar.result.Double.skills[s].used.length, sk1);
+  check(await pg.locator('#detail .contrib .cs').count() === nUsed, `contributing scores show the ${nUsed} counted charts for ${sk1}`);
+  await pg.waitForFunction(() => [...document.querySelectorAll('#detail .contrib img.jk')].some(i => i.complete && i.naturalWidth > 0));
+  check(await pg.evaluate(() => [...document.querySelectorAll('#detail img.jk')].every(i => i.src.startsWith('https://piugame.com/data/song_img'))),
+        'jackets load from piugame.com');
+  const tv = await pg.evaluate(async sk => {
+    const E = await import('/js/engine.js'), A = window.__skillRadar, bad = []; let n = 0;
+    for (const g of [0.01, 0.05]) {
+      const T = A.targets('Double', sk, g), base = A.result.Double.skills[sk].raw;
+      for (const x of T.raise.slice(0, 4).concat(T.replace.slice(0, 4), T.replace.filter(r => r.cur == null).slice(0, 2))) {
+        const lv = s => E.compute(A.catalog, A.data.plays.concat([[x.id, s, 1, 0, '2099-01-01']]))['Double'].skills[sk].raw;
+        const floor = x.cur == null ? 0 : x.cur + 1;
+        n++; if (lv(x.target) - base < g - 1e-9 || (x.target > floor && lv(x.target - 1) - base >= g - 1e-9)) bad.push(`${x.chart} ${x.title} ${g}`);
+      }
+    }
+    return { n, bad };
+  }, sk1);
+  check(tv.n > 0 && tv.bad.length === 0, `each score target is the lowest score that gives the gain (${tv.n} checked)` + (tv.bad.length ? ': ' + tv.bad : ''));
+  const rows0 = await pg.locator('#detail .tg').count();
+  check(rows0 > 0 && await pg.locator('#detail .tg-nest-head', { hasText: 'Replace with' }).count() === 1, 'targets list has its Replace with group');
+  await pg.locator('#detail .btn.more', { hasText: /Show \d+ more/ }).click();
+  check(await pg.locator('#detail .tg').count() > rows0, 'Show more adds targets');
+  await pg.selectOption('#detail .gain-sel', '0.05');
+  const gains = await pg.locator('#detail .tg-gain').allTextContents();
+  check(gains.length > 0 && gains.every(t => parseFloat(t) >= 0.05), 'minimum gain +0.05 filters the targets');
+  await pg.selectOption('#detail .gain-sel', '0.01');
 
   // ---- tag supplement: public view has no developer tools ----
   check(!(await pg.isVisible('#supp-row')) && await pg.locator('#radar .base-outline').count() === 0, 'public view: no tag switch or comparison outline');

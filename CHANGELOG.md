@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15
+
+- **Contributing scores:** each skill now shows the charts that make up its level, with jackets, grade, score and the value each one counts as.
+- **Next score targets:** for each skill, the lowest score on each chart that would raise its level by a chosen amount (+0.01 to +0.10), including charts that would replace your lowest counted clear.
+- The per-chart breakdown table moved under "Show the math".
+
 ## 2026-12-14
 
 - Grade labels now use the Phoenix 2 cutoffs: A 800k, A+ 900k, AA 920k, AA+ 940k. Skill levels are unchanged.
