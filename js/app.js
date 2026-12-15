@@ -205,9 +205,9 @@ function drawContributing(d, rows, off) {
       jacket(u.img, u.title),
       h('div', { class: 'cs-body' },
         h('div', { class: 'cs-title', text: u.title }),
-        h('div', { class: 'cs-meta' }, chartChip(u.chart), h('span', { class: 'gr', text: u.grade })),
+        h('div', { class: 'cs-meta' }, chartChip(u.chart), h('span', { class: 'gr', text: u.grade }), slot),
         h('div', { class: 'cs-foot' }, h('span', { class: 'sc', text: fmtScore(u.score) }),
-          h('span', { class: 'val', title: `Counts as ${fmt(u.value, 2)}` }, slot, fmt(u.value, 2))))));
+          h('span', { class: 'val', title: `Counts as ${fmt(u.value, 2)}` }, fmt(u.value, 2))))));
   }
   const count = off ? `${rows.length} qualifying` : `${fmt(Math.min(SLOTS, d.filled), 0)}/${SLOTS}`;
   return section('contrib', 'Contributing scores', count, grid);
