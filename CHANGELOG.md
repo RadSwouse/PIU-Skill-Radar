@@ -2,6 +2,10 @@
 
 ## 2026-12-16
 
+- **Price rows:** for 2,274 charts, the typical best score of players at each skill level, fitted from the official OVER LV.20 rankings (Dec 15, 2026; Lv20+) and Arrow Eclipse score averages (Dec 16, 2026). No player names or personal scores are included.
+- **Your SS level** (the chart level where you usually score SS) is shown above your score targets, worked out from your own clears.
+- Each score target shows how many players at your level have that score or more; tap a target to see its price row.
+
 - **Retired charts:** the 534 charts that are no longer in the game are now treated as deleted. They no longer appear as score targets and no longer count toward how common a technique is. Clears you already have on them still count.
 - Because a few techniques now have fewer Lv.18+ charts, their side-tech discount is a little smaller (Double Leg split, Side and Switch; Single Jump). Their levels can rise slightly.
 

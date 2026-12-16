@@ -3,11 +3,13 @@ import { SPOKES, MIN_CLEARS, SLOTS, TARGET_GAINS, buildCatalog, discounts, compu
          jacketUrl, grade } from './engine.js';
 import { importFromPiuScores, PiuScoresError } from './sources/piuscores.js';
 import { readArcadeStatFile } from './sources/arcadestat.js';
+import { loadPrices, typicalScore, shareAtLeast, ssLevel, reach } from './prices.js';
 
 const STORE = 'skillRadar.v2', TOKEN_KEY = 'skillRadar.piuToken', SUPP_KEY = 'skillRadar.supplement', GAIN_KEY = 'skillRadar.minGain';
 let baseCatalog = null;                 // data/catalog.json rows
 let data = null;                        // { catalog, plays, player, source, loadedAt, stats }
 let supp = null;                        // data/supplement.json charts, or null
+let prices = null, ssLv = {};           // data/prices.json (community price rows), the player's SS level per mode
 // ?dev shows the developer tools: the added-tags switch, the ArcadeStat-only outline, deltas and "added" markers.
 const DEV = (() => { try { return new URLSearchParams(location.search).has('dev'); } catch (e) { return false; } })();
 let useSupp = true, baseResult = null;  // baseResult: ArcadeStat-only levels, for the before/after outline
@@ -174,7 +176,7 @@ function drawDetail(res) {
 
 // ---------- detail sections ----------
 const sectOpen = { contrib: true, targets: true, math: false };
-let minGain = 0.01, targetsMore = 0, targetCache = new Map(), best = null;
+let minGain = 0.01, targetsMore = 0, targetCache = new Map(), best = null, openRows = new Set();
 
 function section(key, label, count, body, extraHead) {
   const det = h('details', { class: 'sect sect-' + key });
@@ -219,16 +221,50 @@ function targetsFor(d) {
   return targetCache.get(key);
 }
 
+const fmtK = s => s >= 1e6 ? '1M' : Math.floor(s / 1000) + 'k';
+const pct = p => p >= 0.995 ? '99%+' : p < 0.005 ? '<1%' : Math.round(p * 100) + '%';
+
+// The chart's price row: typical best score at each SS level around the player's own.
+function priceRow(x, lv) {
+  const narrow = window.matchMedia && window.matchMedia('(max-width: 480px)').matches;
+  const r = prices.rows.get(x.id), base = Math.round(lv.level) - 2, cols = (narrow ? [0, 1, 2, 3, 4] : [-1, 0, 1, 2, 3, 4]).map(k => base + k);
+  const near = Math.round(lv.level);
+  const tbl = h('table', { class: 'pr-tbl' },
+    h('thead', {}, h('tr', {}, h('th', { text: 'SS level' }), ...cols.map(c => h('th', { class: c === near ? 'me' : '', text: c })))),
+    h('tbody', {}, h('tr', {}, h('th', { text: 'Typical' }), ...cols.map(c => h('td', { class: c === near ? 'me' : '', text: fmtK(typicalScore(prices, x.id, c)) })))));
+  const typ = typicalScore(prices, x.id, lv.level);
+  const lines = [h('p', { class: 'pr-line' }, `At your SS level (${fmt(lv.level, 1)}) the typical best score here is `, h('strong', { text: fmtScore(typ) }), '.')];
+  if (x.target != null) lines.push(h('p', { class: 'pr-line' },
+    `${pct(shareAtLeast(prices, x.id, lv.level, x.target))} of players at your level who cleared it have ${fmtScore(x.target)} or more.`));
+  lines.push(h('p', { class: 'pr-src', text: `Chart level from scores: ${fmt(r.D, 1)} · from ${r.src === 1 ? 'the official OVER LV.20 rankings' : 'Arrow Eclipse score averages'}` }));
+  return h('div', { class: 'pr' }, h('div', { class: 'tbl-wrap' }, tbl), ...lines);
+}
+
 function targetRow(x, nested) {
   const gain = x.gain == null ? null : '+' + fmt(Math.floor(x.gain * 100 + 1e-6) / 100, 2);
+  const lv = prices && ssLv[mode], has = !!(lv && prices.rows.has(x.id));
+  let badge = null;
+  if (has && x.target != null) {
+    const p = shareAtLeast(prices, x.id, lv.level, x.target);
+    badge = h('span', { class: 'tg-reach ' + reach(p), title: `${pct(p)} of players at your SS level have this score or more` }, pct(p));
+  }
   const scoreLine = x.cur == null ? h('span', { class: 'tg-score' }, h('span', { class: 'from', text: 'New clear' }), ' → ', fmtScore(x.target))
     : x.target == null ? h('span', { class: 'tg-score', text: fmtScore(x.cur) })
     : h('span', { class: 'tg-score', title: `${x.cur == null ? '' : grade(x.cur) + ' → '}${x.grade}` }, fmtScore(x.cur), ' → ', fmtScore(x.target));
-  return h('div', { class: 'tg' + (nested ? ' nested' : '') },
+  const key = `${mode}|${x.id}`, open = has && openRows.has(key);
+  const row = h('div', { class: 'tg' + (nested ? ' nested' : '') + (has ? ' has-pr' : '') + (open ? ' open' : '') },
     jacket(x.img, x.title),
     h('div', { class: 'tg-main' },
-      h('div', { class: 'tg-top' }, h('span', { class: 'tg-title', text: x.title }), gain ? h('span', { class: 'tg-gain', text: gain }) : null),
+      h('div', { class: 'tg-top' }, h('span', { class: 'tg-title', text: x.title }), badge, gain ? h('span', { class: 'tg-gain', text: gain }) : null),
       h('div', { class: 'tg-bot' }, h('span', { class: 'tg-chart', text: x.chart[0] + fmt(x.clevel, 2) }), scoreLine)));
+  if (!has) return row;
+  row.setAttribute('role', 'button'); row.setAttribute('tabindex', '0'); row.setAttribute('aria-expanded', open);
+  row.setAttribute('aria-label', `${x.title} ${x.chart}: show what players at your level score`);
+  const wrap = h('div', { class: 'tg-wrap' }, row, open ? priceRow(x, lv) : null);
+  const toggle = () => { if (openRows.has(key)) openRows.delete(key); else openRows.add(key); wrap.replaceWith(targetRow(x, nested)); };
+  row.addEventListener('click', toggle);
+  row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  return wrap;
 }
 
 function drawTargets(d) {
@@ -238,6 +274,11 @@ function drawTargets(d) {
   sel.addEventListener('change', () => { minGain = Number(sel.value); store.set(GAIN_KEY, sel.value); targetsMore = 0; drawDetail(result[mode]); });
   const bar = h('div', { class: 'tg-bar' }, h('label', { class: 'gain-lbl' }, 'Minimum gain ', sel),
     h('span', { class: 'tg-hint', text: 'Lowest score that raises this level by at least that much.' }));
+  const lv = prices && ssLv[mode];
+  if (lv) bar.appendChild(h('p', { class: 'tg-ss' },
+    h('span', { class: 'ss-k', text: `Your ${mode} SS level ` }), h('strong', { text: fmt(lv.level, 1) }),
+    h('span', { class: 'ss-note', text: ` — the chart level where you usually score SS, from ${lv.charts} of your clears. ` +
+      'The % on a target is how many players at your level have that score; tap a target to see what they typically get.' })));
   const total = T ? T.raise.length + T.replace.length : 0;
   if (!total) {
     body.appendChild(h('p', { class: 'note', text: `No single score raises ${selected} by +${fmt(minGain, 2)}. Try a smaller gain.` }));
@@ -544,6 +585,8 @@ function recomputeAll() {
   const on = !!(supp && useSupp), cat = on ? buildCatalog(data.catalog, supp) : base;
   catMap = cat;
   best = bestClears(data.plays); targetCache = new Map();
+  ssLv = {};
+  if (prices) for (const m of ['Double', 'Single']) ssLv[m] = ssLevel(prices, base, best, m);
   result = compute(cat, data.plays, disc);
   baseResult = on && DEV ? compute(base, data.plays, disc) : null;
   histData = buildHistory(cat, data.plays, disc);
@@ -628,11 +671,13 @@ $('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) 
 async function start() {
   mode = location.hash === '#single' ? 'Single' : 'Double';
   const suppReq = fetch('data/supplement.json').then(r => r.json()).then(j => j.charts).catch(() => null);
+  const priceReq = fetch('data/prices.json').then(r => r.json()).then(loadPrices).catch(() => null);
   try {
     const res = await fetch('data/catalog.json');
     baseCatalog = (await res.json()).charts;
   } catch (e) { setStatus('Could not load the chart data (data/catalog.json).', 'err'); return; }
   supp = await suppReq;
+  prices = await priceReq;
   if (supp && DEV) {
     useSupp = store.get(SUPP_KEY) !== '0';
     $('supp-on').checked = useSupp; $('supp-row').hidden = false; $('supp-legend').hidden = !useSupp;
@@ -672,5 +717,6 @@ async function start() {
 }
 start();
 window.__skillRadar = { get result() { return result; }, get catalog() { return catMap; },
+  get prices() { return prices; }, get ssLevel() { return ssLv; },
   targets: (m, sk, g) => scoreTargets(catMap, best, m, sk, result[m].skills[sk], g), get baseResult() { return baseResult; }, get history() { return histData; }, get data() { return data; },
   replayValuesAt: t => replayValues(t).skills, scale: () => radarScale(), get replay() { return { open: replay.open, playing: replay.playing, t: replay.t }; } };

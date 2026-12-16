@@ -21,6 +21,7 @@ const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')).charts;
 const records = JSON.parse(fs.readFileSync(recordsPath, 'utf8')).list.filter(p => !p.isUnknownScore);
 const expected = JSON.parse(fs.readFileSync(expectedPath, 'utf8'));
 const expectedBase = expected.base; delete expected.base;   // ArcadeStat tags only (supplement switched off)
+const expectedSS = expected.ss; delete expected.ss;         // SS level per mode (price rows)
 
 // ---- mock data ----
 const guid = id => `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`;
@@ -158,6 +159,28 @@ try {
   const gains = await pg.locator('#detail .tg-gain').allTextContents();
   check(gains.length > 0 && gains.every(t => parseFloat(t) >= 0.05), 'minimum gain +0.05 filters the targets');
   await pg.selectOption('#detail .gain-sel', '0.01');
+
+  // ---- community price rows ----
+  const ss = await pg.evaluate(() => { const L = window.__skillRadar.ssLevel; return { Double: L.Double && L.Double.level, Single: L.Single && L.Single.level }; });
+  check(expectedSS && ['Double', 'Single'].every(m => Math.abs(ss[m] - expectedSS[m]) < 0.01),
+        `SS level matches the Python reference (Double ${ss.Double && ss.Double.toFixed(2)}, Single ${ss.Single && ss.Single.toFixed(2)})`);
+  const ssText = await pg.textContent('#detail .tg-ss strong');
+  check(ssText === ss.Double.toFixed(1), `targets panel shows the Double SS level (${ssText})`);
+  const pm = await pg.evaluate(async () => { const P = await import('/js/prices.js'), A = window.__skillRadar, pr = A.prices; let n = 0, bad = 0;
+    for (const id of [...pr.rows.keys()].slice(0, 400)) for (const lv of [18, 20.3, 23]) {
+      const t = P.typicalScore(pr, id, lv), p = P.shareAtLeast(pr, id, lv, t), p2 = P.shareAtLeast(pr, id, lv + 1, t);
+      n++; if (!(t > 0 && t <= 1e6) || (t < 999000 && Math.abs(p - 0.5) > 0.02) || p2 < p - 1e-9) bad++; }
+    return { n, bad }; });
+  check(pm.n > 0 && pm.bad === 0, `typical score is the median at each level and stronger players reach it more often (${pm.n} checked)`);
+  const nBadges = await pg.locator('#detail .tg-reach').count();
+  check(nBadges > 0, `targets show how many players at your level reach them (${nBadges} badges)`);
+  const first = pg.locator('#detail .tg.has-pr').first();
+  await first.click();
+  const cols = await pg.locator('#detail .pr .pr-tbl thead th').count();
+  check(await pg.locator('#detail .pr').count() === 1 && cols === 7 && await pg.locator('#detail .pr .pr-tbl td.me').count() === 1,
+        'tapping a target opens its price row with your level marked');
+  await pg.locator('#detail .tg.has-pr.open').press('Enter');
+  check(await pg.locator('#detail .pr').count() === 0, 'Enter closes the price row again');
 
   // ---- tag supplement: public view has no developer tools ----
   check(!(await pg.isVisible('#supp-row')) && await pg.locator('#radar .base-outline').count() === 0, 'public view: no tag switch or comparison outline');
