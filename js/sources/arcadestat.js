@@ -21,7 +21,7 @@ export function compactSongs(list) {
     const idx = [], w = [];
     if (c.topTag) c.topTag.n.forEach((i, k) => { const v = c.topTag.v[k]; if (v > 0 && i < TAGS.length) { idx.push(i); w.push(v); } });
     const img = /^https:\/\/piugame\.com\/data\/(song_img2?\/[0-9a-f]{32}\.(?:png|jpe?g|gif|webp))(?:\?.*)?$/.exec(c.imageUrl || '');
-    out.push([c.stepId, c.titleEn || c.title, d, c.voteDifficulty == null ? null : c.voteDifficulty, c.deleted ? 1 : 0, idx, w,
+    out.push([c.stepId, c.titleEn || c.title, d, c.voteDifficulty == null ? null : c.voteDifficulty, (c.deleted || c.disabled) ? 1 : 0, idx, w,
               img ? img[1] : null]);
   }
   return out;

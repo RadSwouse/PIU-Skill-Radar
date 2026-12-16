@@ -144,6 +144,11 @@ try {
     }
     return { n, bad };
   }, sk1);
+  const retiredTargets = await pg.evaluate(() => { const A = window.__skillRadar; let n = 0, bad = 0;
+    for (const m of ['Double', 'Single']) for (const sk in A.result[m].skills) { const d = A.result[m].skills[sk]; if (d.level == null) continue;
+      const T = A.targets(m, sk, 0.01); for (const x of T.raise.concat(T.replace)) { n++; if (A.catalog.get(x.id).deleted) bad++; } }
+    return { n, bad, deleted: [...A.catalog.values()].filter(c => c.deleted).length }; });
+  check(retiredTargets.deleted > 0 && retiredTargets.bad === 0, `no score target is a retired chart (${retiredTargets.n} targets checked, ${retiredTargets.deleted} retired charts in the catalog)`);
   check(tv.n > 0 && tv.bad.length === 0, `each score target is the lowest score that gives the gain (${tv.n} checked)` + (tv.bad.length ? ': ' + tv.bad : ''));
   const rows0 = await pg.locator('#detail .tg').count();
   check(rows0 > 0 && await pg.locator('#detail .tg-nest-head', { hasText: 'Replace with' }).count() === 1, 'targets list has its Replace with group');

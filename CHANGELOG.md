@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-16
+
+- **Retired charts:** the 534 charts that are no longer in the game are now treated as deleted. They no longer appear as score targets and no longer count toward how common a technique is. Clears you already have on them still count.
+- Because a few techniques now have fewer Lv.18+ charts, their side-tech discount is a little smaller (Double Leg split, Side and Switch; Single Jump). Their levels can rise slightly.
+
 ## 2026-12-15
 
 - **Contributing scores:** each skill now shows the charts that make up its level, with jackets, grade, score and the value each one counts as.

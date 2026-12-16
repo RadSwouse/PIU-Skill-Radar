@@ -56,7 +56,7 @@ def main():
         pairs = [(i, round(v, 6)) for i, v in zip(c['topTag']['n'], c['topTag']['v']) if v > 0 and i < 30]
         vote = c.get('voteDifficulty')
         rows.append([c['stepId'], c.get('titleEn') or c.get('title'), d, None if vote is None else round(vote, 6),
-                     1 if c.get('deleted') else 0, [a for a, _ in pairs], [b for _, b in pairs], jacket(c.get('imageUrl'))])
+                     1 if (c.get('deleted') or c.get('disabled')) else 0, [a for a, _ in pairs], [b for _, b in pairs], jacket(c.get('imageUrl'))])
     out = {'source': 'ArcadeStat (arcadestat.app) community tags and tier votes, Phoenix 2', 'exportedAt': date,
            'format': '[stepId, title, chart, tierVote, deleted, tagIndexes, tagWeights, jacket]',
            'jacketBase': 'https://piugame.com/data/', 'charts': rows}
